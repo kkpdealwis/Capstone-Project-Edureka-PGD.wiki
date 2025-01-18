@@ -25,9 +25,13 @@
 - Then go to tools and configure the Ansible installation with Add Installer -> Run Shell Command.
 - To install the Ansible from here pipx command can be used, for that pipx should be installed using `apt-get install -y pipx`.
 - The pipx installation part is done using the userdata script in terraform IaC.
-- The  `Command` and `Tool Home` sections should be configured as below in the installed Ansible plugin in Jenkins.
+- The  `Command` and `Tool Home` sections should be configured as below in the installed Ansible plugin in Jenkins.  
+  ![image](https://github.com/user-attachments/assets/93c87604-f25a-4ef7-968e-66c2d9b2624c)
+
 - #### Maven Configuration - Jenkins
 - To install the `maven` on the Jenkins server install the required maven version from Manage Jenkins -> Tools -> Maven as below.
+  ![image](https://github.com/user-attachments/assets/bf3ca8bb-0b9e-4c85-b811-5ff56c289aa7)
+
 - When adding the installer `Install from Apache` should be selected. Then required Apache version should be selected.
 - After testing the Maven and Ansible installation on the Jenkins pipeline build the project artifact using the following stage.
   ```groovy
@@ -233,57 +237,109 @@
 		- grafana service
 
 - xyz application deployment:
-	-
-	  ```yaml
-	  apiVersion: apps/v1
-	  kind: Deployment
-	  metadata:
-	    name: xyz-application-deployment
-	    labels:
-	      app: xyz-service
-	  spec:
-	    replicas: 5
-	    selector:
-	      matchLabels:
-	        app: xyz-service
-	    template:
-	      metadata:
-	        labels:
-	          app: xyz-service
-	        annotations:
-	          prometheus.io/scrape: "true"
-	          prometheus.io/path: "/metrics"
-	          prometheus.io/port: "9100"
-	      spec:
-	        containers:
-	          - name: xyz-application-service-container
-	            image: kkpdealwis93/xyz-repo-application:BUILD_NUMBER
-	            ports:
-	              - containerPort: 8080
-	          - name: node-exporter
-	            image: quay.io/prometheus/node-exporter:latest
-	            ports:
-	              - containerPort: 9100
-	            args:
-	              - "--path.procfs=/host/proc"
-	              - "--path.sysfs=/host/sys"
-	            volumeMounts:
-	              - name: proc
-	                mountPath: /host/proc
-	                readOnly: true
-	              - name: sys
-	                mountPath: /host/sys
-	                readOnly: true
-	        volumes:
-	          - name: proc
-	            hostPath:
-	              path: /proc
-	          - name: sys
-	            hostPath:
-	              path: /sys
-	  ```
-	- In this deployment file, a sidecar node-exporter container is used to gather XYZ application container metrics and Prometheus will use this node-exporter to collect system-level metrics from the host where application container runs.
-	- To enable gathering of system-level metrics hostPath volume mounts have been used for `/proc` and `/sys` directories.
-	-
+  ```yaml
+  apiVersion: apps/v1
+  kind: Deployment
+  metadata:
+    name: xyz-application-deployment
+    labels:
+      app: xyz-service
+  spec:
+    replicas: 5
+    selector:
+      matchLabels:
+        app: xyz-service
+    template:
+      metadata:
+        labels:
+          app: xyz-service
+        annotations:
+          prometheus.io/scrape: "true"
+          prometheus.io/path: "/metrics"
+          prometheus.io/port: "8081"
+      spec:
+        containers:
+          - name: xyz-application-service-container
+            image: kkpdealwis93/xyz-repo-application:BUILD_NUMBER
+            ports:
+              - containerPort: 8080
+          - name: advisor
+            image: gcr.io/cadvisor/cadvisor:latest
+            ports:
+              - containerPort: 8081
+            args:
+              - "--port=8081" # Set cAdvisor to listen on port 8081
+              - "--containerd=/run/containerd/containerd.sock" # Path to containerd runtime
+              - "--docker_only=false"
+              - "--enable_metrics=cpu,memory" # Collect only CPU and memory metrics
+            volumeMounts:
+              - name: contained
+                mountPath: /run/containerd/containerd.sock
+                readOnly: true
+        volumes:
+          - name: contained
+            hostPath:
+              path: /run/containerd/containerd.sock
+              type: Socket
+  ```
+	- In this deployment file, a sidecar cadvisor container is used to gather XYZ application container metrics and Prometheus will use this advisor to collect system-level metrics from the host where the application container runs.
+	- To allow cAdvisor to access the containerd socket `mountPath: /run/containerd/cotainerd.sock` volume mount has been done with read-only state.
+
+#### Prometheus Deployment to monitor nodes - k8s
+- Prometheus is a high-scalable open-source monitoring framework. To configure Prometheus to gather metrics about the k8s cluster nodes following steps have been followed in the k8s cluster.
+  - Create monitoring namespace:
+      The monitoring namespace validation and creation is done using the following step in `ansible-k8s-deployment.yaml` file.
+      ```yaml
+      - name: check namespace monitoring
+        command: kubectl get namespace monitoring -o custom-columns=NAME:.metadata.name --no-headers
+        register: namespace_check
+        ignore_errors: yes
+   
+      - name: create namespace monitoring
+        command: kubectl create namespace monitoring
+        when: namespace_check.rc != 0
+      ```
+  - Create a cluster role:  
+    The `ClusterRole` named Prometheus grants (get, list, watch) access to key resources (pods, nodes, services, endpoints, ingresses) and the `/metrics` URL should be created and this role binds to the default service account in the `monitoring` namespace, allowing Prometheus to use these permissions to discover and scrape metrics from the Kubernetes cluster.
+    ```yaml
+    ---
+    apiVersion: rbac.authorization.k8s.io/v1
+    kind: ClusterRole
+    metadata:
+      name: prometheus
+    rules:
+    - apiGroups: [""]
+      resources:
+      - nodes
+      - nodes/proxy
+      - services
+      - endpoints
+      - pods
+      verbs: ["get", "list", "watch"]
+    - apiGroups:
+      - extensions
+      resources:
+      - ingresses
+      verbs: ["get", "list", "watch"]
+    - nonResourceURLs: ["/metrics"]
+      verbs: ["get"]
+    ---
+    apiVersion: rbac.authorization.k8s.io/v1
+    kind: ClusterRoleBinding
+    metadata:
+      name: prometheus
+    roleRef:
+      apiGroup: rbac.authorization.k8s.io
+      kind: ClusterRole
+      name: prometheus
+    subjects:
+    - kind: ServiceAccount
+      name: default
+      namespace: monitoring
+    ```
+![image](https://github.com/user-attachments/assets/d8e90126-249b-48cb-90c4-c276767c2168)
+![image](https://github.com/user-attachments/assets/1c03c6d2-76ad-4f12-90b3-bf491e552dcd)
+
+
 
 
