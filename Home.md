@@ -237,7 +237,7 @@
 		- prometheus service
 		- grafana service
 
-- #### xyz application deployment - k8s:
+- #### XYZ application deployment - k8s
   ```yaml
   apiVersion: apps/v1
   kind: Deployment
