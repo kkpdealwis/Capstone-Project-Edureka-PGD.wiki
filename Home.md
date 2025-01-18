@@ -612,9 +612,15 @@
         nodePort: 30001
     ```
     - This Prometheus service can be accessed using the public IP address of the worker node and port 30001.
-    ```bash
-    curl http://<public-ip>:30001 -L
-    ```
+      ```bash
+      curl http://<public-ip>:30001 -L
+      ```     
+      ![image](https://github.com/user-attachments/assets/3f653dad-b123-4ab2-a647-e52888b84ea3)
+
+    - Using Prometheus query expression search we can filter the required metrics values as below.  
+    ![image](https://github.com/user-attachments/assets/17383df7-e707-45f3-92aa-d10cd6893fdd)
+
+
 #### Grafana Dashboard Deployment to Create Monitoring Graphs - k8s
 - Grafana is an open-source lightweight dashboard tool.
   - Create ConfigMap:
