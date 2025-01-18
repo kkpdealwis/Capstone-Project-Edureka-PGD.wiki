@@ -300,7 +300,7 @@
         when: namespace_check.rc != 0
       ```
   - Create a cluster role:  
-    The `ClusterRole` named Prometheus grants (get, list, watch) access to key resources (pods, nodes, services, endpoints, ingresses) and the `/metrics` URL should be created and this role binds to the default service account in the `monitoring` namespace, allowing Prometheus to use these permissions to discover and scrape metrics from the Kubernetes cluster.
+    - The `ClusterRole` named Prometheus grants (get, list, watch) access to key resources (pods, nodes, services, endpoints, ingresses) and the `/metrics` URL should be created and this role binds to the default service account in the `monitoring` namespace, allowing Prometheus to use these permissions to discover and scrape metrics from the Kubernetes cluster.
     ```yaml
     ---
     apiVersion: rbac.authorization.k8s.io/v1
@@ -337,6 +337,200 @@
       name: default
       namespace: monitoring
     ```
+    - To create this role using Ansible below steps in the `ansible-k8s-deployment.yaml` will be used.
+    ```yaml
+    - name: copy clusterRole.yaml file to k8s master node
+      copy: 
+        src: clusterRole.yaml
+        dest: /home/ubuntu/clusterRole.yaml
+        owner: ubuntu
+        group: ubuntu
+        force: yes
+      when: cluster_role_check.rc != 0
+    - name: create clusterRole in k8s master node
+      command: kubectl create -f /home/ubuntu/clusterRole.yaml
+      when: cluster_role_check.rc != 0
+    ```
+  - Create ConfigMap:
+    - Using this ConfigMap Prometheus configs can be externalized to a Kubernetes config map, you don't have to build the Prometheus image whenever you need to add or remove a configuration. You need to update the config map and restart the Prometheus pods to apply the new configuration.  
+    ```yaml
+    apiVersion: v1
+    kind: ConfigMap
+    metadata:
+      name: prometheus-server-conf
+      labels:
+        name: prometheus-server-conf
+      namespace: monitoring
+    data:
+      prometheus.rules: |-
+        groups:
+        - name: devopscube demo alert
+          rules:
+          - alert: High Pod Memory
+            expr: sum(container_memory_usage_bytes) > 1
+            for: 1m
+            labels:
+              severity: slack
+            annotations:
+              summary: High Memory Usage
+      prometheus.yml: |-
+        global:
+          scrape_interval: 5s
+          evaluation_interval: 5s
+        rule_files:
+          - /etc/prometheus/prometheus.rules
+        alerting:
+          alertmanagers:
+          - scheme: HTTP
+            static_configs:
+            - targets:
+              - "alertmanager.monitoring.svc:9093"
+        scrape_configs:
+          - job_name: 'node-exporter'
+            kubernetes_sd_configs:
+              - role: endpoints
+            relabel_configs:
+            - source_labels: [__meta_kubernetes_endpoints_name]
+              regex: 'node-exporter'
+              action: keep
+          - job_name: 'kubernetes-apiservers'
+            kubernetes_sd_configs:
+            - role: endpoints
+            scheme: https
+            tls_config:
+              ca_file: /var/run/secrets/kubernetes.io/serviceaccount/ca.crt
+            bearer_token_file: /var/run/secrets/kubernetes.io/serviceaccount/token
+            relabel_configs:
+            - source_labels: [__meta_kubernetes_namespace, __meta_kubernetes_service_name, __meta_kubernetes_endpoint_port_name]
+              action: keep
+              regex: default;kubernetes;https
+          - job_name: 'kubernetes-nodes'
+            scheme: https
+            tls_config:
+              ca_file: /var/run/secrets/kubernetes.io/serviceaccount/ca.crt
+            bearer_token_file: /var/run/secrets/kubernetes.io/serviceaccount/token
+            kubernetes_sd_configs:
+            - role: node
+            relabel_configs:
+            - action: labelmap
+              regex: __meta_kubernetes_node_label_(.+)
+            - target_label: __address__
+              replacement: kubernetes.default.svc:443
+            - source_labels: [__meta_kubernetes_node_name]
+              regex: (.+)
+              target_label: __metrics_path__
+              replacement: /api/v1/nodes/${1}/proxy/metrics
+          - job_name: 'kubernetes-pods'
+            kubernetes_sd_configs:
+            - role: pod
+            relabel_configs:
+            - source_labels: [__meta_kubernetes_pod_annotation_prometheus_io_scrape]
+              action: keep
+              regex: true
+            - source_labels: [__meta_kubernetes_pod_annotation_prometheus_io_path]
+              action: replace
+              target_label: __metrics_path__
+              regex: (.+)
+            - source_labels: [__address__, __meta_kubernetes_pod_annotation_prometheus_io_port]
+              action: replace
+              regex: ([^:]+)(?::\d+)?;(\d+)
+              replacement: $1:$2
+              target_label: __address__
+            - action: labelmap
+              regex: __meta_kubernetes_pod_label_(.+)
+            - source_labels: [__meta_kubernetes_namespace]
+              action: replace
+              target_label: kubernetes_namespace
+            - source_labels: [__meta_kubernetes_pod_name]
+              action: replace
+              target_label: kubernetes_pod_name
+          - job_name: 'kube-state-metrics'
+            static_configs:
+              - targets: ['kube-state-metrics.kube-system.svc.cluster.local:8080']
+          - job_name: 'kubernetes-cadvisor'
+            scheme: https
+            tls_config:
+              ca_file: /var/run/secrets/kubernetes.io/serviceaccount/ca.crt
+            bearer_token_file: /var/run/secrets/kubernetes.io/serviceaccount/token
+            kubernetes_sd_configs:
+            - role: node
+            relabel_configs:
+            - action: labelmap
+              regex: __meta_kubernetes_node_label_(.+)
+            - target_label: __address__
+              replacement: kubernetes.default.svc:443
+            - source_labels: [__meta_kubernetes_node_name]
+              regex: (.+)
+              target_label: __metrics_path__
+              replacement: /api/v1/nodes/${1}/proxy/metrics/cadvisor
+          - job_name: 'kubernetes-service-endpoints'
+            kubernetes_sd_configs:
+            - role: endpoints
+            relabel_configs:
+            - source_labels: [__meta_kubernetes_service_annotation_prometheus_io_scrape]
+              action: keep
+              regex: true
+            - source_labels: [__meta_kubernetes_service_annotation_prometheus_io_scheme]
+              action: replace
+              target_label: __scheme__
+              regex: (https?)
+            - source_labels: [__meta_kubernetes_service_annotation_prometheus_io_path]
+              action: replace
+              target_label: __metrics_path__
+              regex: (.+)
+            - source_labels: [__address__, __meta_kubernetes_service_annotation_prometheus_io_port]
+              action: replace
+              target_label: __address__
+              regex: ([^:]+)(?::\d+)?;(\d+)
+              replacement: $1:$2
+            - action: labelmap
+              regex: __meta_kubernetes_service_label_(.+)
+            - source_labels: [__meta_kubernetes_namespace]
+              action: replace
+              target_label: kubernetes_namespace
+            - source_labels: [__meta_kubernetes_service_name]
+              action: replace
+              target_label: kubernetes_name
+          - job_name: 'xyz-service'
+            kubernetes_sd_configs:
+            - role: pod
+            relabel_configs:
+            - source_labels: [__meta_kubernetes_pod_annotation_prometheus_io_scrape]
+              action: keep
+              regex: true
+            - source_labels: [__meta_kubernetes_pod_annotation_prometheus_io_path]
+              action: replace
+              target_label: __metrics_path__
+              regex: (.+)
+            - source_labels: [__address__, __meta_kubernetes_pod_annotation_prometheus_io_port]
+              action: replace
+              regex: ([^:]+)(?::\d+)?;(\d+)
+              replacement: $1:$2
+              target_label: __address__
+            - action: labelmap
+              regex: __meta_kubernetes_pod_label_(.+)
+            - source_labels: [__meta_kubernetes_namespace]
+              action: keep
+              regex: default  # Specify the 'default' namespace here
+            - source_labels: [__meta_kubernetes_pod_name]
+              action: replace
+              target_label: kubernetes_pod_name
+    ```
+    - To create this configMap using `ansible-k8s-deployment.yaml` following steps will be used.  
+    ```yaml
+    - name: copy prometheus config map to k8s master node
+      copy:
+        src: config-map.yaml
+        dest: /home/ubuntu/config-map-promethues.yaml
+        owner: ubuntu
+        group: ubuntu
+        force: yes
+    - name: create prometheus configmap on monitoring namespace
+      command: kubectl apply -f /home/ubuntu/config-map-promethues.yaml
+    ```  
+  - Create Prometheus Deployment:
+    
+
 ![image](https://github.com/user-attachments/assets/d8e90126-249b-48cb-90c4-c276767c2168)
 ![image](https://github.com/user-attachments/assets/1c03c6d2-76ad-4f12-90b3-bf491e552dcd)
 
