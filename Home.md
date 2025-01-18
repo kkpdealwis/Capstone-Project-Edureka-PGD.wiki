@@ -616,9 +616,140 @@
     curl http://<public-ip>:30001 -L
     ```
 #### Grafana Dashboard Deployment to Create Monitoring Graphs - k8s
-  
-![image](https://github.com/user-attachments/assets/d8e90126-249b-48cb-90c4-c276767c2168)
-![image](https://github.com/user-attachments/assets/1c03c6d2-76ad-4f12-90b3-bf491e552dcd)
+- Grafana is an open-source lightweight dashboard tool.
+  - Create ConfigMap:
+    - This config map externalizes the Grafana configuration to the k8s config map.  
+    ```yaml
+    apiVersion: v1
+    kind: ConfigMap
+    metadata:
+      name: grafana-datasources
+      namespace: monitoring
+    data:
+      prometheus.yaml: |-
+        {
+          "apiVersion": 1,
+          "datasources": [
+              {
+                 "access":"proxy",
+                 "editable": true,
+                 "name": "prometheus",
+                 "orgId": 1,
+                 "type": "prometheus",
+                 "url": "http://10.102.214.204:9090",
+                 "version": 1
+              }
+          ]
+        }
+    ```
+    - To apply this Grafana config map following ansible tasks have been used in `ansible-k8s-deployment.yaml`  
+    ```yaml
+    - name: copy /home/ubuntu/grafana-datasource-config.yaml
+      copy:
+        src: grafana-datasource-config.yaml
+        dest: /home/ubuntu/grafana-datasource-config.yaml --namespace=monitoring
+        owner: ubuntu
+        group: ubuntu
+        force: yes
+    - name: apply grafana-datasource-config.yaml
+      command: kubectl apply -f /home/ubuntu/grafana-datasource-config.yaml --namespace=monitoring
+    ```  
+  - Create Grafana Deployment:
+    ```yaml
+    apiVersion: apps/v1
+    kind: Deployment
+    metadata:
+      name: grafana
+      namespace: monitoring
+    spec:
+      replicas: 1
+      selector:
+        matchLabels:
+          app: grafana
+      template:
+        metadata:
+          name: grafana
+          labels:
+            app: grafana
+        spec:
+          containers:
+          - name: grafana
+            image: grafana/grafana:latest
+            ports:
+            - name: grafana
+              containerPort: 3000
+            resources:
+              limits:
+                memory: "1Gi"
+                cpu: "1000m"
+              requests:
+                memory: 500M
+                cpu: "500m"
+            volumeMounts:
+              - mountPath: /var/lib/grafana
+                name: grafana-storage
+              - mountPath: /etc/grafana/provisioning/datasources
+                name: grafana-datasources
+                readOnly: false
+        volumes:
+          - name: grafana-storage
+            emptyDir: {}
+          - name: grafana-datasources
+            configMap:
+              defaultMode: 420
+              name: grafana-datasources
+    ```
+    - To create the Grafana deployment following  tasks have been used in `ansible-k8s-deployment.yaml`  
+    ```yaml
+    - name: copy grafana-deployment.yaml
+      copy:
+        src: grafana-deployment.yaml
+        dest: /home/ubuntu/grafana-deployment.yaml
+        owner: ubuntu
+        group: ubuntu
+        force: yes
+    - name: apply grafana deployment.yaml
+      command: kubectl apply -f /home/ubuntu/grafana-deployment.yaml --namespace=monitoring
+    ```
+  - Create Grafana Service:  
+    - To access the Grafana dashboard using public IP address of the worker node following NodePort service has been configured in `grafana-service.yaml`     
+    ```yaml
+    apiVersion: v1
+    kind: Service
+    metadata:
+      name: grafana
+      namespace: monitoring
+      annotations:
+        prometheus.io/scrape: 'true'
+        prometheus.io/port:   '3000'
+    spec:
+      selector:
+        app: grafana
+      type: NodePort
+    ports:
+      - port: 3000
+        targetPort: 3000
+        nodePort: 30002
+    ```  
+    - To apply this Grafana service following tasks have been used in `ansible-k8s-deployment.yaml`  
+    ```yaml
+    - name: copy grafana-service.yaml
+      copy:
+        src: grafana-service.yaml
+        dest: /home/ubuntu/grafana-service.yaml
+        owner: ubuntu
+        group: ubuntu
+        force: yes
+    - name: apply grafana-service.yaml
+      command: kubectl apply -f /home/ubuntu/grafana-service.yaml --namespace=monitoring
+    ```  
+#### Create Grafana Monitoring Dashboard for xyz-application
+- To configure Grafana dashboard I have used following template.
+- [kubernetes-monitoring](https://grafana.com/grafana/dashboards/12740-kubernetes-monitoring/)
+- This dashboard was imported to Grafana using the import dashboard board option.
+  ![image](https://github.com/user-attachments/assets/d8e90126-249b-48cb-90c4-c276767c2168)
+- The configured k8s metric dashboard look likes below.
+  ![image](https://github.com/user-attachments/assets/1c03c6d2-76ad-4f12-90b3-bf491e552dcd)
 
 
 
