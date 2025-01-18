@@ -578,8 +578,44 @@
             - name: prometheus-storage-volume
               emptyDir: {}
     ```
-    
-
+    - To create this deployment following steps in `ansible-k8s-deployment.yaml` have been used.  
+    ```yaml
+    - name: copy prometheus deployment
+      copy:
+        src: prometheus-deployment.yaml
+        dest: /home/ubuntu/prometheus-deployment.yaml
+        owner: ubuntu
+        group: ubuntu
+        force: yes
+    - name: apply prometheus deployment
+      command: kubectl apply -f /home/ubuntu/prometheus-deployment.yaml --namespace=monitoring
+    ```  
+  - Create Prometheus Service:
+    - To access the Prometheus service using worker node IP NodePort mode service has been configured using the following `prometheus-service.yaml` file.
+    ```yaml
+    apiVersion: v1
+    kind: Service
+    metadata:
+      name: prometheus-service
+      namespace: monitoring
+      annotations:
+        prometheus.io/scrape: 'true'
+        prometheus.io/port:   '9090'
+    spec:
+      selector:
+        app: prometheus-server
+      type: NodePort
+      ports:
+      - port: 9090
+        targetPort: 9090
+        nodePort: 30001
+    ```
+    - This Prometheus service can be accessed using the public IP address of the worker node and port 30001.
+    ```bash
+    curl http://<public-ip>:30001 -L
+    ```
+#### Grafana Dashboard Deployment to Create Monitoring Graphs - k8s
+  
 ![image](https://github.com/user-attachments/assets/d8e90126-249b-48cb-90c4-c276767c2168)
 ![image](https://github.com/user-attachments/assets/1c03c6d2-76ad-4f12-90b3-bf491e552dcd)
 
