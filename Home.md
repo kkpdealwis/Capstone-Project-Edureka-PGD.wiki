@@ -237,7 +237,7 @@
 		- prometheus service
 		- grafana service
 
-- #### XYZ application deployment - k8s
+- #### XYZ Application Deployment - k8s
   ```yaml
   apiVersion: apps/v1
   kind: Deployment
@@ -286,7 +286,7 @@
 	- In this deployment file, a sidecar cadvisor container is used to gather XYZ application container metrics and Prometheus will use this advisor to collect system-level metrics from the host where the application container runs.
 	- To allow cAdvisor to access the containerd socket `mountPath: /run/containerd/cotainerd.sock` volume mount has been done with read-only state.
 
-#### Prometheus Deployment to monitor nodes - k8s
+#### Prometheus Deployment to Monitor Nodes - k8s
 - Prometheus is a high-scalable open-source monitoring framework. To configure Prometheus to gather metrics about the k8s cluster nodes following steps have been followed in the k8s cluster.
   - Create monitoring namespace:
       The monitoring namespace validation and creation is done using the following step in `ansible-k8s-deployment.yaml` file.
