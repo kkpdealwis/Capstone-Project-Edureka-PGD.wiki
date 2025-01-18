@@ -33,6 +33,7 @@
   ![image](https://github.com/user-attachments/assets/bf3ca8bb-0b9e-4c85-b811-5ff56c289aa7)
 
 - When adding the installer `Install from Apache` should be selected. Then required Apache version should be selected.
+- #### Jenkins Pipeline
 - After testing the Maven and Ansible installation on the Jenkins pipeline build the project artifact using the following stage.
   ```groovy
     stage('build maven project artifact') {
@@ -236,7 +237,7 @@
 		- prometheus service
 		- grafana service
 
-- xyz application deployment:
+- #### xyz application deployment - k8s:
   ```yaml
   apiVersion: apps/v1
   kind: Deployment
